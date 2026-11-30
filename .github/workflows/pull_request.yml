@@ -62,7 +62,7 @@ jobs:
       enable_windows_checks: false
       enable_android_sdk_build: true
       enable_android_sdk_checks: true
-      android_ndk_versions: '["r27d", "r29"]'
+      android_ndk_versions: '["r30"]'
       linux_env_vars: 'ENABLE_ALL_TRAITS=1'
 
   macos-tests:
