@@ -159,9 +159,7 @@ extension LocalCommonProviderFileSystem: CommonProviderFileSystem {
             .compactMap { (fileName) -> String? in
                 // Follow symlinks, so that files in a Kubernetes secret volume are included,
                 // then skip anything that isn't a regular file, such as a directory or a broken symlink.
-                let resolvedPath = URL(filePath: directoryPath.appending(fileName).string)
-                    .resolvingSymlinksInPath()
-                    .path(percentEncoded: false)
+                let resolvedPath = resolvingSymlinks(inPath: directoryPath.appending(fileName).string)
                 let attributes = try fileManager.attributesOfItem(atPath: resolvedPath)
                 guard let type = (attributes[.type] as? FileAttributeType), type == FileAttributeType.typeRegular else {
                     return nil
@@ -172,7 +170,15 @@ extension LocalCommonProviderFileSystem: CommonProviderFileSystem {
 
     package func resolveSymlinks(atPath filePath: FilePath) async throws -> FilePath? {
         try await returnNilIfMissing {
-            FilePath(URL(filePath: filePath.string).resolvingSymlinksInPath().path())
+            FilePath(resolvingSymlinks(inPath: filePath.string))
         }
+    }
+
+    /// Resolves the symlinks in every component of a path.
+    /// - Parameter path: The path to resolve.
+    /// - Returns: The path without symlinks, or the unmodified path if it can't be resolved,
+    ///   for example because it contains a broken symlink or a symlink loop.
+    private func resolvingSymlinks(inPath path: String) -> String {
+        URL(filePath: path).resolvingSymlinksInPath().path(percentEncoded: false)
     }
 }
