@@ -70,14 +70,14 @@ internal struct ReloadingFileProviderMetrics {
 
     /// Creates metrics for a reloading file provider.
     ///
-    /// The metrics are created with standardized labels that include the provider
+    /// The metrics are created with standardized labels that start with the provider
     /// name to distinguish between different provider types (JSON, YAML, and so on.)
     ///
     /// - Parameters:
     ///   - factory: The metrics factory to use for creating metric instances.
-    ///   - providerName: The name of the provider. For example: "ReloadingFileProvider".
+    ///   - providerName: The name of the provider. For example: "ReloadingFileProvider<JSONSnapshot>".
     init(factory: any MetricsFactory, providerName: String) {
-        let prefix = providerName.lowercased()
+        let prefix = Self.labelPrefix(providerName: providerName)
         self.pollTickCounter = Counter(label: "\(prefix)_poll_ticks_total", factory: factory)
         self.sighupCounter = Counter(label: "\(prefix)_sighups_total", factory: factory)
         self.pollTickErrorCounter = Counter(label: "\(prefix)_poll_errors_total", factory: factory)
@@ -85,6 +85,32 @@ internal struct ReloadingFileProviderMetrics {
         self.reloadErrorCounter = Counter(label: "\(prefix)_reload_errors_total", factory: factory)
         self.fileSize = Gauge(label: "\(prefix)_file_size_bytes", factory: factory)
         self.watcherCount = Gauge(label: "\(prefix)_watchers_active", factory: factory)
+    }
+
+    /// Returns the start of every metric label for a provider with the given name.
+    ///
+    /// The name is lowercased, and characters other than ASCII letters and digits,
+    /// such as the angle brackets around the snapshot type, becomes a single underscore, as
+    /// neither OpenTelemetry instrument names nor classic Prometheus metric names allow them.
+    /// For example, `ReloadingFileProvider<JSONSnapshot>` becomes `reloadingfileprovider_jsonsnapshot`.
+    ///
+    /// - Parameter providerName: The name of the provider.
+    /// - Returns: The prefix for the provider's metric labels.
+    static func labelPrefix(providerName: String) -> String {
+        var prefix = ""
+        var needsSeparator = false
+        for character in providerName.lowercased() {
+            guard character.isASCII, character.isLetter || character.isNumber else {
+                needsSeparator = !prefix.isEmpty
+                continue
+            }
+            if needsSeparator {
+                prefix.append("_")
+                needsSeparator = false
+            }
+            prefix.append(character)
+        }
+        return prefix
     }
 }
 

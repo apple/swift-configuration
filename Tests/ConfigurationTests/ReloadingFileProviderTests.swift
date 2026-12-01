@@ -21,6 +21,7 @@ import Foundation
 import ConfigurationTesting
 import Logging
 import Metrics
+import MetricsTestKit
 import ServiceLifecycle
 import Synchronization
 import SystemPackage
@@ -72,6 +73,34 @@ struct ReloadingFileProviderTests {
             #expect(reloadingProvider.providerName == "ReloadingFileProvider<TestSnapshot>")
             #expect(reloadingProvider.description.contains("TestSnapshot"))
         }
+    }
+
+    @available(Configuration 1.0, *)
+    @Test func metricLabels() async throws {
+        let metrics = TestMetrics()
+        try await withTestFileSystem { fileSystem, filePath, _ in
+            _ = try await ReloadingFileProvider<TestSnapshot>(
+                parsingOptions: .default,
+                filePath: filePath,
+                allowMissing: false,
+                pollInterval: .seconds(1),
+                fileSystem: fileSystem,
+                logger: .noop,
+                metrics: metrics
+            )
+        }
+        let labels = Set(metrics.counters.map(\.label) + metrics.recorders.map(\.label))
+        #expect(
+            labels == [
+                "reloadingfileprovider_testsnapshot_poll_ticks_total",
+                "reloadingfileprovider_testsnapshot_sighups_total",
+                "reloadingfileprovider_testsnapshot_poll_errors_total",
+                "reloadingfileprovider_testsnapshot_reloads_total",
+                "reloadingfileprovider_testsnapshot_reload_errors_total",
+                "reloadingfileprovider_testsnapshot_file_size_bytes",
+                "reloadingfileprovider_testsnapshot_watchers_active",
+            ]
+        )
     }
 
     @available(Configuration 1.0, *)
