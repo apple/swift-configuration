@@ -89,9 +89,10 @@ internal struct ReloadingFileProviderMetrics {
 
     /// Returns the start of every metric label for a provider with the given name.
     ///
-    /// The name is lowercased, and characters other than ASCII letters and digits,
-    /// such as the angle brackets around the snapshot type, becomes a single underscore, as
+    /// The name is lowercased, and each run of characters other than ASCII letters and digits,
+    /// such as the angle brackets around the snapshot type, collapses into a single underscore, as
     /// neither OpenTelemetry instrument names nor classic Prometheus metric names allow them.
+    /// Such runs at the start and end of the name are removed.
     /// For example, `ReloadingFileProvider<JSONSnapshot>` becomes `reloadingfileprovider_jsonsnapshot`.
     ///
     /// - Parameter providerName: The name of the provider.

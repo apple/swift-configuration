@@ -104,6 +104,20 @@ struct ReloadingFileProviderTests {
     }
 
     @available(Configuration 1.0, *)
+    @Test(arguments: [
+        ("ReloadingFileProvider<JSONSnapshot>", "reloadingfileprovider_jsonsnapshot"),
+        ("ReloadingFileProvider<🏴‍☠️Snapshot>", "reloadingfileprovider_snapshot"),
+        ("ReloadingFileProvider<CaféSnapshot>", "reloadingfileprovider_caf_snapshot"),
+        ("ReloadingFileProvider<My__Snapshot>", "reloadingfileprovider_my_snapshot"),
+        ("ReloadingFileProvider<Outer.Snapshot>", "reloadingfileprovider_outer_snapshot"),
+        ("ReloadingFileProvider<Wrapper<Snapshot2>>", "reloadingfileprovider_wrapper_snapshot2"),
+        ("<<ReloadingFileProvider>>", "reloadingfileprovider"),
+    ])
+    func metricLabelPrefix(providerName: String, expectedPrefix: String) {
+        #expect(ReloadingFileProviderMetrics.labelPrefix(providerName: providerName) == expectedPrefix)
+    }
+
+    @available(Configuration 1.0, *)
     @Test func testBasicManualReload() async throws {
         try await withTestProvider { provider, fileSystem, filePath, originalTimestamp in
             // Check initial values
