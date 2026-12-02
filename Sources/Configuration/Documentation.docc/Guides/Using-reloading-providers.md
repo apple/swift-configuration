@@ -189,7 +189,7 @@ let provider = try await ReloadingFileProvider<JSONSnapshot>(
 )
 ```
 
-Every metric label starts with a prefix derived from the provider name, lowercased (for example, `reloadingfileprovider_poll_ticks_total`):
+Every metric label starts with a prefix derived from the provider name: lowercased, with each run of characters other than ASCII letters and digits collapsed into a single underscore, or removed at the start and end of the name. For example, a `ReloadingFileProvider<JSONSnapshot>` reports `reloadingfileprovider_jsonsnapshot_poll_ticks_total`:
 
 | Metric                         | Type    | Meaning                                                                                                                 |
 |--------------------------------|---------|-------------------------------------------------------------------------------------------------------------------------|
