@@ -205,7 +205,7 @@ struct DateConversionTests {
     }
 
     @available(Configuration 1.0, *)
-    @Test func iso8601StringsAreUnchanged() throws {
+    @Test func iso8601Strings() throws {
         let config = ConfigReader(
             provider: InMemoryProvider(
                 values: [
