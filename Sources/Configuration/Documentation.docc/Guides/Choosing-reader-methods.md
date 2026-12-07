@@ -301,6 +301,7 @@ This works with:
 **Built-in convertible types:**
 
 - `Swift.Duration`: Converts from an integer value to a duration measured in seconds.
+- `Foundation.Date`: Converts from a Unix timestamp, the number of seconds since 00:00:00 UTC on 1 January 1970.
 
 **Integer-backed enums:**
 
@@ -318,6 +319,10 @@ This works with:
 ```swift
 // Built-in type conversion
 let timeout = config.int(forKey: "api.timeout", as: Duration.self)
+let tokenExpiry = config.int(forKey: "token.expiry", as: Date.self)
+
+// Unix timestamps in milliseconds: read the integer and convert it
+let createdAt = config.int(forKey: "created.at").map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
 
 // Integer-backed enum conversion
 enum LogLevel: UInt8 {

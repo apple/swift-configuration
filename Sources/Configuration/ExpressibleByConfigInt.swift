@@ -12,6 +12,12 @@
 //
 //===----------------------------------------------------------------------===//
 
+#if canImport(FoundationEssentials)
+public import FoundationEssentials
+#else
+public import Foundation
+#endif
+
 /// A protocol for types that can be initialized from configuration integer values.
 ///
 /// Conform your custom types to this protocol to enable automatic conversion when using
@@ -48,6 +54,12 @@
 /// let config = ConfigReader(provider: EnvironmentVariablesProvider())
 /// let dbTimeout = config.int(forKey: "database.timeout", as: MyDuration.self)
 /// ```
+///
+/// ## Built-in conformances
+///
+/// The following types already conform to ``ExpressibleByConfigInt``:
+/// - `Swift.Duration` - Converts from an integer value to a duration measured in seconds.
+/// - `Foundation.Date` - Converts from a Unix timestamp, the number of seconds since 00:00:00 UTC on 1 January 1970.
 @available(Configuration 1.0, *)
 public protocol ExpressibleByConfigInt: CustomStringConvertible {
 
@@ -78,5 +90,28 @@ extension Duration: ExpressibleByConfigInt {
     // swift-format-ignore: AllPublicDeclarationsHaveDocumentation
     public init?(configInt: Int) {
         self = .seconds(configInt)
+    }
+}
+
+@available(Configuration 1.0, *)
+extension Date: ExpressibleByConfigInt {
+    /// The date as a Unix timestamp, in whole seconds since 00:00:00 UTC on 1 January 1970.
+    ///
+    /// Fractional seconds are rounded down, and dates outside the range of `Int`
+    /// are clamped to `Int.min` or `Int.max`.
+    public var configInt: Int {
+        let seconds = timeIntervalSince1970.rounded(.down)
+        if let configInt = Int(exactly: seconds) {
+            return configInt
+        }
+        return seconds < 0 ? .min : .max
+    }
+
+    /// Creates a date from a Unix timestamp, in seconds since 00:00:00 UTC on 1 January 1970.
+    ///
+    /// - Parameter configInt: The number of seconds since 00:00:00 UTC on 1 January 1970.
+    ///   Negative values represent dates before 1970.
+    public init?(configInt: Int) {
+        self.init(timeIntervalSince1970: TimeInterval(configInt))
     }
 }
