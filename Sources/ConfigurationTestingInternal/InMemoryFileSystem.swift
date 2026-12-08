@@ -102,21 +102,29 @@ package final class InMemoryFileSystem: Sendable {
 extension InMemoryFileSystem: CommonProviderFileSystem {
     func listFileNames(atPath directoryPath: FilePath) async throws -> [String]? {
         let prefixComponents = directoryPath.components
-        let matchingFiles = files.withLock { files in
-            files
-                .filter { (filePath, _) in
-                    let components = filePath.components
-                    guard components.count == prefixComponents.count + 1 else {
-                        return false
-                    }
-                    return Array(prefixComponents) == Array(components.dropLast())
+        return files.withLock { files -> [String]? in
+            let directoryEntries = files.keys.filter { filePath in
+                let components = filePath.components
+                guard components.count == prefixComponents.count + 1 else {
+                    return false
                 }
-                .compactMap { $0.key.lastComponent?.string }
+                return Array(prefixComponents) == Array(components.dropLast())
+            }
+            if directoryEntries.isEmpty {
+                return nil
+            }
+            // Like the local file system, skip hidden files, follow symlinks,
+            // and skip anything that isn't a regular file.
+            return directoryEntries.compactMap { filePath -> String? in
+                guard let fileName = filePath.lastComponent?.string, !fileName.hasPrefix("."),
+                    let resolvedPath = Self.resolvingSymlinks(in: filePath, files: files),
+                    case .file = files[resolvedPath]?.data
+                else {
+                    return nil
+                }
+                return fileName
+            }
         }
-        if matchingFiles.isEmpty {
-            return nil
-        }
-        return matchingFiles
     }
 
     func lastModifiedTimestamp(atPath filePath: FilePath) async throws -> Date? {
@@ -129,35 +137,58 @@ extension InMemoryFileSystem: CommonProviderFileSystem {
     }
 
     func fileContents(atPath filePath: FilePath) async throws -> Data? {
-        guard
-            let data = files.withLock({ files -> FileInfo? in
-                files[filePath]
-            })
-        else {
-            return nil
-        }
-        switch data.data {
-        case .file(let data):
+        files.withLock { files in
+            guard let resolvedPath = Self.resolvingSymlinks(in: filePath, files: files),
+                case .file(let data) = files[resolvedPath]?.data
+            else {
+                return nil
+            }
             return data
-        case .symlink(let target):
-            return try await fileContents(atPath: target)
         }
     }
 
     func resolveSymlinks(atPath filePath: FilePath) async throws -> FilePath? {
-        func locked_resolveSymlinks(at filePath: FilePath, files: inout [FilePath: FileInfo]) throws -> FilePath? {
-            guard let data = files[filePath] else {
+        files.withLock { files in
+            guard let resolvedPath = Self.resolvingSymlinks(in: filePath, files: files),
+                files[resolvedPath] != nil
+            else {
                 return nil
             }
-            switch data.data {
-            case .file:
-                return filePath
-            case .symlink(let target):
-                return try locked_resolveSymlinks(at: target, files: &files)
+            return resolvedPath
+        }
+    }
+
+    /// The maximum number of symlinks to follow when resolving a path.
+    ///
+    /// Uses the same value as Linux: https://github.com/torvalds/linux/blob/fe6ff8d5d675c01793b9f051d16055dd4aa75244/include/linux/namei.h#L14
+    private static let maximumSymlinkCount = 40
+
+    /// Resolves the symlinks in every component of a path, like a real file system does.
+    ///
+    /// For example, in a Kubernetes secret volume, each file is a symlink into the `..data`
+    /// directory, which is itself a symlink. Symlink targets must be absolute paths.
+    /// - Parameters:
+    ///   - filePath: The path to resolve.
+    ///   - files: The files in the file system.
+    /// - Returns: The path without symlinks, or nil if resolving it follows too many symlinks,
+    ///   for example because of a symlink loop.
+    private static func resolvingSymlinks(in filePath: FilePath, files: [FilePath: FileInfo]) -> FilePath? {
+        var resolvedPath = FilePath(root: filePath.root)
+        var remainingComponents = Array(filePath.components)[...]
+        var symlinkCount = 0
+        while let component = remainingComponents.popFirst() {
+            resolvedPath.append(component)
+            guard case .symlink(let target) = files[resolvedPath]?.data else {
+                continue
             }
+            symlinkCount += 1
+            guard symlinkCount <= maximumSymlinkCount else {
+                return nil
+            }
+            resolvedPath = FilePath(root: target.root)
+            // Resolve the target's components before the rest of the original path.
+            remainingComponents.insert(contentsOf: target.components, at: remainingComponents.startIndex)
         }
-        return try files.withLock { files in
-            try locked_resolveSymlinks(at: filePath, files: &files)
-        }
+        return resolvedPath
     }
 }
