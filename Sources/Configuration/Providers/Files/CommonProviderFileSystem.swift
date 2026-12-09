@@ -187,11 +187,16 @@ extension LocalCommonProviderFileSystem: CommonProviderFileSystem {
         atPath filePath: FilePath,
         handle: (any AsyncSequence<Void, Never> & Sendable) async throws(Failure) -> Return
     ) async throws(Failure) -> Return {
-        #if Reloading && (os(Linux) || os(Android))
+        #if Reloading && (os(Linux) || os(Android) || os(macOS))
         // Watch the directory, because editors and Kubernetes replace the file.
         let directoryPath = filePath.removingLastComponent()
         let watchedDirectory: FilePath = directoryPath.isEmpty ? "." : directoryPath
-        if let changes = inotifyDirectoryChanges(atPath: watchedDirectory) {
+        #if os(Linux) || os(Android)
+        let changes = inotifyDirectoryChanges(atPath: watchedDirectory)
+        #else
+        let changes = fsEventsDirectoryChanges(atPath: watchedDirectory)
+        #endif
+        if let changes {
             defer {
                 changes.stop()
             }
@@ -216,7 +221,7 @@ extension LocalCommonProviderFileSystem: CommonProviderFileSystem {
     }
 }
 
-#if Reloading && (os(Linux) || os(Android))
+#if Reloading && (os(Linux) || os(Android) || os(macOS))
 
 /// The changes in a watched directory.
 @available(Configuration 1.0, *)
