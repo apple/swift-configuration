@@ -47,6 +47,21 @@ package protocol CommonProviderFileSystem: Sendable {
     /// - Returns: The resolved file path with symlinks resolved. Nil if file is missing.
     /// - Throws: When the path cannot be resolved.
     func resolveSymlinks(atPath filePath: FilePath) async throws -> FilePath?
+
+    /// Watches the specified file while a closure runs.
+    ///
+    /// The sequence provided to the closure emits an element whenever the file might have been written or
+    /// replaced, and finishes without emitting if the file can't be watched. Changes that happen before the next
+    /// element is read are delivered as one element.
+    /// - Parameters:
+    ///   - filePath: The path to the file.
+    ///   - handle: The closure that processes the sequence of changes.
+    /// - Throws: Errors thrown by the closure.
+    /// - Returns: The value returned by the closure.
+    func fileChanges<Return: ~Copyable, Failure: Error>(
+        atPath filePath: FilePath,
+        handle: (any AsyncSequence<Void, Never> & Sendable) async throws(Failure) -> Return
+    ) async throws(Failure) -> Return
 }
 
 /// The error thrown by the file system.
@@ -168,6 +183,29 @@ extension LocalCommonProviderFileSystem: CommonProviderFileSystem {
             }
     }
 
+    package func fileChanges<Return: ~Copyable, Failure: Error>(
+        atPath filePath: FilePath,
+        handle: (any AsyncSequence<Void, Never> & Sendable) async throws(Failure) -> Return
+    ) async throws(Failure) -> Return {
+        #if Reloading && (os(Linux) || os(Android) || os(macOS))
+        // Watch the directory, because editors and Kubernetes replace the file.
+        let directoryPath = filePath.removingLastComponent()
+        let watchedDirectory: FilePath = directoryPath.isEmpty ? "." : directoryPath
+        #if os(Linux) || os(Android)
+        let changes = inotifyDirectoryChanges(atPath: watchedDirectory)
+        #else
+        let changes = fsEventsDirectoryChanges(atPath: watchedDirectory)
+        #endif
+        if let changes {
+            defer {
+                changes.stop()
+            }
+            return try await handle(changes.events)
+        }
+        #endif
+        return try await handle(AsyncStream { $0.finish() })
+    }
+
     package func resolveSymlinks(atPath filePath: FilePath) async throws -> FilePath? {
         try await returnNilIfMissing {
             FilePath(resolvingSymlinks(inPath: filePath.string))
@@ -182,3 +220,18 @@ extension LocalCommonProviderFileSystem: CommonProviderFileSystem {
         URL(filePath: path).resolvingSymlinksInPath().path(percentEncoded: false)
     }
 }
+
+#if Reloading && (os(Linux) || os(Android) || os(macOS))
+
+/// The changes in a watched directory.
+@available(Configuration 1.0, *)
+internal struct DirectoryChanges {
+
+    /// The sequence that emits an element whenever something in the directory might have changed.
+    let events: AsyncStream<Void>
+
+    /// Stops watching the directory, and finishes the sequence.
+    let stop: () -> Void
+}
+
+#endif

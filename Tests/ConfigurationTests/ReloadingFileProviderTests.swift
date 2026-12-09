@@ -94,6 +94,7 @@ struct ReloadingFileProviderTests {
             labels == [
                 "reloadingfileprovider_testsnapshot_poll_ticks_total",
                 "reloadingfileprovider_testsnapshot_sighups_total",
+                "reloadingfileprovider_testsnapshot_file_events_total",
                 "reloadingfileprovider_testsnapshot_poll_errors_total",
                 "reloadingfileprovider_testsnapshot_reloads_total",
                 "reloadingfileprovider_testsnapshot_reload_errors_total",
@@ -171,6 +172,57 @@ struct ReloadingFileProviderTests {
                 }
                 Issue.record("Timed out waiting for the SIGHUP reload")
             }
+        }
+    }
+
+    @available(Configuration 1.0, *)
+    @Test func fileChangeReloadsFile() async throws {
+        try await withTestProvider(pollInterval: .seconds(3_600)) { provider, fileSystem, filePath, timestamp in
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { try await provider.run() }
+                defer { group.cancelAll() }
+
+                // The provider might not be watching the file yet.
+                let clock = ContinuousClock()
+                let deadline = clock.now.advanced(by: .seconds(5))
+                var secondsLater = 1.0
+                while clock.now < deadline {
+                    fileSystem.update(
+                        filePath: filePath,
+                        timestamp: timestamp.addingTimeInterval(secondsLater),
+                        contents: .file(contents: "key1=updated")
+                    )
+                    secondsLater += 1
+                    try await Task.sleep(for: .milliseconds(10))
+                    let updated = try provider.value(forKey: ["key1"], type: .string)
+                    if try updated.value?.content.asString == "updated" {
+                        return
+                    }
+                }
+                Issue.record("Timed out waiting for the file change reload")
+            }
+        }
+    }
+
+    @available(Configuration 1.0, *)
+    @Test(arguments: [
+        (ReloadingFileProvider<TestSnapshot>.ReloadTrigger.tick, nil),
+        (.sighup, nil),
+        (.fileEvent, "value1"),
+    ])
+    func onlyFileEventsKeepValuesWhileFileIsMissing(
+        trigger: ReloadingFileProvider<TestSnapshot>.ReloadTrigger,
+        expectedValue: String?
+    ) async throws {
+        try await withTestProvider(allowMissing: true) { provider, fileSystem, filePath, _ in
+            fileSystem.remove(filePath: filePath)
+            let (triggers, continuation) = AsyncStream<ReloadingFileProvider<TestSnapshot>.ReloadTrigger>.makeStream()
+            continuation.yield(trigger)
+            continuation.finish()
+            try await provider.run(triggers: triggers)
+
+            let result = try provider.value(forKey: ["key1"], type: .string)
+            #expect(try result.value?.content.asString == expectedValue)
         }
     }
 

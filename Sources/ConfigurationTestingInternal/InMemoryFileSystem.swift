@@ -57,10 +57,14 @@ package final class InMemoryFileSystem: Sendable {
     /// The files in the file system, keyed by file name.
     private let files: Mutex<[FilePath: FileInfo]>
 
+    /// The continuations of the active directory watchers, keyed by directory path.
+    private let directoryWatchers: Mutex<[FilePath: [UUID: AsyncStream<Void>.Continuation]]>
+
     /// Creates a new in-memory file system with the given files.
     /// - Parameter files: The files in the file system, keyed by file path.
     package init(files: [FilePath: FileInfo]) {
         self.files = .init(files)
+        self.directoryWatchers = .init([:])
     }
 
     /// A test error.
@@ -83,6 +87,7 @@ package final class InMemoryFileSystem: Sendable {
         files.withLock { files in
             files[filePath] = .init(lastModifiedTimestamp: timestamp, data: contents)
         }
+        notifyDirectoryWatchers(ofChangeAt: filePath)
     }
 
     /// Removes a file from the in-memory file system.
@@ -94,6 +99,17 @@ package final class InMemoryFileSystem: Sendable {
     package func remove(filePath: FilePath) {
         files.withLock { files in
             _ = files.removeValue(forKey: filePath)
+        }
+    }
+
+    /// Notifies the watchers of the directory that contains a changed file.
+    /// - Parameter filePath: The path of the file that changed.
+    private func notifyDirectoryWatchers(ofChangeAt filePath: FilePath) {
+        let continuations = directoryWatchers.withLock { watchers in
+            Array(watchers[filePath.removingLastComponent(), default: [:]].values)
+        }
+        for continuation in continuations {
+            continuation.yield()
         }
     }
 }
@@ -145,6 +161,25 @@ extension InMemoryFileSystem: CommonProviderFileSystem {
             }
             return data
         }
+    }
+
+    func fileChanges<Return: ~Copyable, Failure: Error>(
+        atPath filePath: FilePath,
+        handle: (any AsyncSequence<Void, Never> & Sendable) async throws(Failure) -> Return
+    ) async throws(Failure) -> Return {
+        let directoryPath = filePath.removingLastComponent()
+        let (events, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let id = UUID()
+        directoryWatchers.withLock { watchers in
+            watchers[directoryPath, default: [:]][id] = continuation
+        }
+        defer {
+            directoryWatchers.withLock { watchers in
+                watchers[directoryPath]?[id] = nil
+            }
+            continuation.finish()
+        }
+        return try await handle(events)
     }
 
     func resolveSymlinks(atPath filePath: FilePath) async throws -> FilePath? {
