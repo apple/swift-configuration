@@ -54,6 +54,12 @@ pkill -HUP -x my-server
 
 Polling continues as usual, and the file is only reloaded if its modification timestamp or resolved path changed.
 
+#### Reloading on file changes
+
+On Linux, Android, and macOS, a running ``ReloadingFileProvider`` also checks the file whenever it's written or replaced, without waiting for the next poll. Because it watches the directory that contains the file, it catches Kubernetes ConfigMap updates.
+
+This is best effort. If the provider can't watch the directory, for example because the directory doesn't exist yet, it relies on polling. Polling continues either way.
+
 #### Poll interval considerations
 
 Choose poll intervals based on how quickly you need to detect changes:
@@ -195,6 +201,7 @@ Every metric label starts with a prefix derived from the provider name: lowercas
 |--------------------------------|---------|-------------------------------------------------------------------------------------------------------------------------|
 | `<prefix>_poll_ticks_total`    | Counter | Increments on every polling-cycle timestamp check, whether or not a reload was needed.                                  |
 | `<prefix>_sighups_total`       | Counter | Increments on every SIGHUP-triggered file check, whether or not a reload was needed.                                     |
+| `<prefix>_file_events_total`   | Counter | Increments on every file check triggered by a file system event, whether or not a reload was needed.                    |
 | `<prefix>_poll_errors_total`   | Counter | Increments when the polling timestamp check fails (file-system error, permission issue, and so on).                     |
 | `<prefix>_reloads_total`       | Counter | Increments each time the provider successfully reloads and parses the configuration file after detecting a change.     |
 | `<prefix>_reload_errors_total` | Counter | Increments when a reload fails (parse error, file-system error, and so on).                                             |

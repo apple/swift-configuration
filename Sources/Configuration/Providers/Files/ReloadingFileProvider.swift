@@ -70,6 +70,9 @@ import UnixSignals
 /// process receives `SIGHUP`, so you don't have to wait for the next poll. Either way, the
 /// file is only reloaded if its modification timestamp or resolved path changed.
 ///
+/// On Linux, Android, and macOS, a running provider also checks the file whenever it's
+/// written or replaced. This is best effort, so polling continues as usual.
+///
 /// ## Configuration from a reader
 ///
 /// You can also initialize the provider using a configuration reader:
