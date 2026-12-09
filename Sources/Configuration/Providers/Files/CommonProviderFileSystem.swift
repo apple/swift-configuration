@@ -187,7 +187,18 @@ extension LocalCommonProviderFileSystem: CommonProviderFileSystem {
         atPath filePath: FilePath,
         handle: (any AsyncSequence<Void, Never> & Sendable) async throws(Failure) -> Return
     ) async throws(Failure) -> Return {
-        try await handle(AsyncStream { $0.finish() })
+        #if Reloading && (os(Linux) || os(Android))
+        // Watch the directory, because editors and Kubernetes replace the file.
+        let directoryPath = filePath.removingLastComponent()
+        let watchedDirectory: FilePath = directoryPath.isEmpty ? "." : directoryPath
+        if let changes = inotifyDirectoryChanges(atPath: watchedDirectory) {
+            defer {
+                changes.stop()
+            }
+            return try await handle(changes.events)
+        }
+        #endif
+        return try await handle(AsyncStream { $0.finish() })
     }
 
     package func resolveSymlinks(atPath filePath: FilePath) async throws -> FilePath? {
@@ -204,3 +215,18 @@ extension LocalCommonProviderFileSystem: CommonProviderFileSystem {
         URL(filePath: path).resolvingSymlinksInPath().path(percentEncoded: false)
     }
 }
+
+#if Reloading && (os(Linux) || os(Android))
+
+/// The changes in a watched directory.
+@available(Configuration 1.0, *)
+internal struct DirectoryChanges {
+
+    /// The sequence that emits an element whenever something in the directory might have changed.
+    let events: AsyncStream<Void>
+
+    /// Stops watching the directory, and finishes the sequence.
+    let stop: () -> Void
+}
+
+#endif
