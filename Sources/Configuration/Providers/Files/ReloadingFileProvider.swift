@@ -401,9 +401,12 @@ public final class ReloadingFileProvider<Snapshot: FileConfigSnapshot>: Sendable
     /// changes, it reloads the file contents, creates a new snapshot, and notifies
     /// any active watchers of the changes.
     ///
-    /// - Parameter logger: The logger to use during the reload operation.
+    /// - Parameters:
+    ///   - logger: The logger to use during the reload operation.
+    ///   - ignoringMissingFile: A flag that keeps the current state if the file is missing,
+    ///     instead of treating the file as removed.
     /// - Throws: File system errors or snapshot creation errors.
-    internal func reloadIfNeeded(logger: Logger) async throws {
+    internal func reloadIfNeeded(logger: Logger, ignoringMissingFile: Bool = false) async throws {
         logger.debug("reloadIfNeeded started")
         defer {
             logger.debug("reloadIfNeeded finished")
@@ -414,6 +417,9 @@ public final class ReloadingFileProvider<Snapshot: FileConfigSnapshot>: Sendable
             let candidateTimestamp = try await fileSystem.lastModifiedTimestamp(atPath: candidateRealPath)
         {
             candidateSource = .file(lastModifiedTimestamp: candidateTimestamp, realFilePath: candidateRealPath)
+        } else if ignoringMissingFile {
+            logger.debug("File missing, not updating state")
+            return
         } else {
             candidateSource = .missing
         }
@@ -726,14 +732,30 @@ extension ReloadingFileProvider: Service {
 
         // The process received the SIGHUP signal.
         case sighup
+
+        // The file might have been written or replaced.
+        case fileEvent
     }
 
     // swift-format-ignore: AllPublicDeclarationsHaveDocumentation
     public func run() async throws {
         guard !Task.isCancelled else { return }
+        try await fileSystem.fileChanges(atPath: filePath) { fileEvents in
+            try await run(fileEvents: fileEvents)
+        }
+    }
+
+    /// Checks the file on every poll tick, SIGHUP, and file event.
+    private func run(fileEvents: some AsyncSequence<Void, Never> & Sendable) async throws {
         let pollTicks = AsyncTimerSequence(interval: pollInterval, clock: .continuous).map { _ in ReloadTrigger.tick }
         let signals = await UnixSignalsSequence(trapping: .sighup)
-        try await run(triggers: merge(pollTicks, signals.map { _ in ReloadTrigger.sighup }))
+        try await run(
+            triggers: merge(
+                pollTicks,
+                signals.map { _ in ReloadTrigger.sighup },
+                fileEvents.map { _ in ReloadTrigger.fileEvent }
+            )
+        )
     }
 
     /// Checks the file once per trigger until the sequence ends, the task is cancelled, or the service shuts down.
@@ -759,12 +781,16 @@ extension ReloadingFileProvider: Service {
                     metrics.pollTickCounter.increment(by: 1)
                 case .sighup:
                     metrics.sighupCounter.increment(by: 1)
+                case .fileEvent:
+                    metrics.fileEventCounter.increment(by: 1)
                 }
                 checkLogger.debug("Reload check stopping")
             }
 
             do {
-                try await reloadIfNeeded(logger: checkLogger)
+                // A file event can arrive while the file is being replaced, so only polling and SIGHUP
+                // treat a missing file as removed.
+                try await reloadIfNeeded(logger: checkLogger, ignoringMissingFile: trigger == .fileEvent)
             } catch {
                 checkLogger.debug(
                     "Reload check failed, will retry on next trigger",

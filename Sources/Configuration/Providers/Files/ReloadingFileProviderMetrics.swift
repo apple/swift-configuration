@@ -38,6 +38,12 @@ internal struct ReloadingFileProviderMetrics {
     /// to SIGHUP, regardless of whether a reload was needed.
     let sighupCounter: Counter
 
+    /// Counter for checks triggered by file system events.
+    ///
+    /// This counter increments each time the provider checks the file in response
+    /// to a file system event, regardless of whether a reload was needed.
+    let fileEventCounter: Counter
+
     /// Counter for poll tick errors.
     ///
     /// This counter increments when timestamp checking fails due to file system
@@ -80,6 +86,7 @@ internal struct ReloadingFileProviderMetrics {
         let prefix = Self.labelPrefix(providerName: providerName)
         self.pollTickCounter = Counter(label: "\(prefix)_poll_ticks_total", factory: factory)
         self.sighupCounter = Counter(label: "\(prefix)_sighups_total", factory: factory)
+        self.fileEventCounter = Counter(label: "\(prefix)_file_events_total", factory: factory)
         self.pollTickErrorCounter = Counter(label: "\(prefix)_poll_errors_total", factory: factory)
         self.reloadCounter = Counter(label: "\(prefix)_reloads_total", factory: factory)
         self.reloadErrorCounter = Counter(label: "\(prefix)_reload_errors_total", factory: factory)

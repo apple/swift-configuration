@@ -47,6 +47,21 @@ package protocol CommonProviderFileSystem: Sendable {
     /// - Returns: The resolved file path with symlinks resolved. Nil if file is missing.
     /// - Throws: When the path cannot be resolved.
     func resolveSymlinks(atPath filePath: FilePath) async throws -> FilePath?
+
+    /// Watches the specified file while a closure runs.
+    ///
+    /// The sequence provided to the closure emits an element whenever the file might have been written or
+    /// replaced, and finishes without emitting if the file can't be watched. Changes that happen before the next
+    /// element is read are delivered as one element.
+    /// - Parameters:
+    ///   - filePath: The path to the file.
+    ///   - handle: The closure that processes the sequence of changes.
+    /// - Throws: Errors thrown by the closure.
+    /// - Returns: The value returned by the closure.
+    func fileChanges<Return: ~Copyable, Failure: Error>(
+        atPath filePath: FilePath,
+        handle: (any AsyncSequence<Void, Never> & Sendable) async throws(Failure) -> Return
+    ) async throws(Failure) -> Return
 }
 
 /// The error thrown by the file system.
@@ -166,6 +181,13 @@ extension LocalCommonProviderFileSystem: CommonProviderFileSystem {
                 }
                 return fileName
             }
+    }
+
+    package func fileChanges<Return: ~Copyable, Failure: Error>(
+        atPath filePath: FilePath,
+        handle: (any AsyncSequence<Void, Never> & Sendable) async throws(Failure) -> Return
+    ) async throws(Failure) -> Return {
+        try await handle(AsyncStream { $0.finish() })
     }
 
     package func resolveSymlinks(atPath filePath: FilePath) async throws -> FilePath? {
