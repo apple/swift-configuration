@@ -92,6 +92,7 @@ import Synchronization
 ///   - `Foundation.Date` - Converts from ISO8601 date strings.
 /// - Built-in types that already conform to ``ExpressibleByConfigInt``:
 ///   - `Swift.Duration` - Converts from an integer value to a duration measured in seconds.
+///   - `Foundation.Date` - Converts from a Unix timestamp, the number of seconds since 00:00:00 UTC on 1 January 1970.
 ///
 /// ```swift
 /// // Built-in type conversion
