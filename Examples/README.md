@@ -24,3 +24,4 @@ swift run {target-name}
 |---------|-------------|--------------|
 | [`hello-world-cli-example`](hello-world-cli-example/) | Simple CLI demonstrating provider hierarchy and basic configuration reading | Provider priority, environment variables, command-line arguments, type-safe reading |
 | [`reloading-example`](reloading-example/) | Simple web server demonstrating live reloading from a Kubernetes configMap | Live-reloading, file providers, multi-phase initialization |
+| [`kubernetes-secrets-example`](kubernetes-secrets-example/) | CLI demonstrating reading Kubernetes Secrets mounted as a volume directory | `DirectoryFilesProvider`, Kubernetes Secrets, secret redaction |
